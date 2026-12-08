@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Dictate Lite (Fcitx 5)
+Comment=Fcitx 5 with the Dictate Lite input add-on
+Exec=@EXEC@
+Icon=fcitx
+NoDisplay=true
+Terminal=false
+StartupNotify=false
+X-KDE-Wayland-VirtualKeyboard=true
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management

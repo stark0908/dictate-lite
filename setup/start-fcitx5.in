@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+bundle_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+system_addons=@SYSTEM_ADDONS@
+
+export FCITX_ADDON_DIRS="$bundle_dir/lib/fcitx5:$system_addons${FCITX_ADDON_DIRS:+:$FCITX_ADDON_DIRS}"
+export XDG_DATA_DIRS="$bundle_dir/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export DICTATE_LITE_RECORDER="$bundle_dir/bin/groq-dictate-direct"
+exec fcitx5 --replace "$@"

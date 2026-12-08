@@ -1,0 +1,11 @@
+/build/
+/dictate-lite
+/groq-dictate-direct
+/libgroqdictateinput.so
+/CMakeCache.txt
+/CMakeFiles/
+__pycache__/
+*.pyc
+.env
+.env.*
+groq.key

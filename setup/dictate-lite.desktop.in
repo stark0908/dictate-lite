@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dictate Lite
+Comment=Toggle voice dictation
+Exec=@EXEC@ toggle
+Icon=audio-input-microphone
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+X-KDE-GlobalAccel-CommandShortcut=true
