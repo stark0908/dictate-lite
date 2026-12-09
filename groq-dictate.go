@@ -107,6 +107,31 @@ func buildWav(pcm []byte, sampleRate, channels, bitsPerSample int) []byte {
 	return wav
 }
 
+func removeRecordingPid(pidFile string) error {
+	lock, err := os.OpenFile(pidFile+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+
+	data, err := os.ReadFile(pidFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	state := strings.Fields(string(data))
+	if len(state) > 0 && state[0] == strconv.Itoa(os.Getpid()) {
+		return os.Remove(pidFile)
+	}
+	return nil
+}
+
 func startRecordingIndicator() func() {
 	executable, err := os.Executable()
 	if err != nil {
@@ -148,7 +173,7 @@ func runRecord(pidFile, target string, start *os.File) {
 			return
 		}
 	}
-	defer os.Remove(pidFile)
+	defer func() { _ = removeRecordingPid(pidFile) }()
 
 	apiKey, err := getAPIKey()
 	if err != nil {
@@ -287,6 +312,10 @@ recording:
 	}
 
 	if err := commitTranscript(target, transcription); errors.Is(err, errInputTargetLost) {
+		if err := removeRecordingPid(pidFile); err != nil {
+			notify("Dictation Error", "Could not release the recording shortcut", 4000)
+			return
+		}
 		offerTranscriptCopy(transcription)
 	} else if err != nil {
 		notify("Dictation input", err.Error(), 4000)
