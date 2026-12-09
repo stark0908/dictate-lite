@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -37,6 +38,35 @@ func notify(title, message string, durationMs int) {
 		message,
 	)
 	_ = cmd.Run()
+}
+
+func offerTranscriptCopy(transcript string) {
+	if !showNotifications {
+		return
+	}
+	if _, err := exec.LookPath("wl-copy"); err != nil {
+		notify("Dictation input", "The original field lost focus. Install wl-clipboard to copy the transcript.", 5000)
+		return
+	}
+
+	cmd := exec.Command("notify-send",
+		"-t", "0",
+		"-h", "string:x-canonical-private-synchronous:groq-dictate-direct",
+		"-a", "Voice Dictation",
+		"-A", "copy=Copy transcript",
+		"Transcript ready",
+		"The original text field lost focus.",
+	)
+	output, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(output)) != "copy" {
+		return
+	}
+
+	copyCommand := exec.Command("wl-copy")
+	copyCommand.Stdin = strings.NewReader(transcript)
+	if err := copyCommand.Run(); err != nil {
+		notify("Dictation Error", "Could not copy the transcript", 4000)
+	}
 }
 
 func getAPIKey() (string, error) {
@@ -187,7 +217,6 @@ recording:
 		case <-started:
 			started = nil
 			stopIndicator = startRecordingIndicator()
-			go notify("Voice Dictation", "🎙️ Recording...", 1500)
 		case <-sigChan:
 			stopRequested = true
 			break recording
@@ -257,7 +286,9 @@ recording:
 		return
 	}
 
-	if err := commitTranscript(target, transcription); err != nil {
+	if err := commitTranscript(target, transcription); errors.Is(err, errInputTargetLost) {
+		offerTranscriptCopy(transcription)
+	} else if err != nil {
 		notify("Dictation input", err.Error(), 4000)
 	}
 }

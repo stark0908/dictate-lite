@@ -1,11 +1,17 @@
 #include <unistd.h>
 
+#include <algorithm>
+#include <memory>
+#include <utility>
+#include <vector>
+
 #include <LayerShellQt/Window>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QRadialGradient>
 #include <QRasterWindow>
 #include <QSocketNotifier>
+#include <QScreen>
 #include <QSurfaceFormat>
 
 namespace {
@@ -31,6 +37,29 @@ class RecordingDot final : public QRasterWindow {
     }
 };
 
+std::unique_ptr<RecordingDot> createRecordingDot(QScreen *screen) {
+    auto dot = std::make_unique<RecordingDot>();
+    QSurfaceFormat format;
+    format.setAlphaBufferSize(8);
+    dot->setFormat(format);
+    dot->setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput |
+                  Qt::WindowDoesNotAcceptFocus);
+    dot->resize(36, 36);
+
+    auto *overlay = LayerShellQt::Window::get(dot.get());
+    overlay->setScope(QStringLiteral("dictate-lite-recording"));
+    overlay->setScreen(screen);
+    overlay->setLayer(LayerShellQt::Window::LayerOverlay);
+    overlay->setAnchors({LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft});
+    overlay->setMargins(QMargins(4, 0, 0, 4));
+    overlay->setExclusiveZone(-1);
+    overlay->setDesiredSize(dot->size());
+    overlay->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+    overlay->setActivateOnShow(false);
+    dot->show();
+    return dot;
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -40,26 +69,25 @@ int main(int argc, char *argv[]) {
     qputenv("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell");
     QGuiApplication app(argc, argv);
 
-    RecordingDot dot;
-    QSurfaceFormat format;
-    format.setAlphaBufferSize(8);
-    dot.setFormat(format);
-    dot.setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
-    dot.resize(36, 36);
-
-    auto *overlay = LayerShellQt::Window::get(&dot);
-    overlay->setScope(QStringLiteral("dictate-lite-recording"));
-    overlay->setLayer(LayerShellQt::Window::LayerOverlay);
-    overlay->setAnchors({LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft});
-    overlay->setMargins(QMargins(4, 0, 0, 4));
-    overlay->setExclusiveZone(-1);
-    overlay->setDesiredSize(dot.size());
-    overlay->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
-    overlay->setActivateOnShow(false);
+    std::vector<std::pair<QScreen *, std::unique_ptr<RecordingDot>>> dots;
+    auto addScreen = [&dots](QScreen *screen) {
+        if (!screen || std::any_of(dots.begin(), dots.end(), [screen](const auto &entry) {
+                return entry.first == screen;
+            })) {
+            return;
+        }
+        dots.emplace_back(screen, createRecordingDot(screen));
+    };
+    QObject::connect(&app, &QGuiApplication::screenAdded, &app, addScreen);
+    QObject::connect(&app, &QGuiApplication::screenRemoved, &app, [&dots](QScreen *screen) {
+        std::erase_if(dots, [screen](const auto &entry) { return entry.first == screen; });
+    });
+    for (auto *screen : app.screens()) {
+        addScreen(screen);
+    }
 
     // The recorder owns the other end of stdin. EOF also closes the dot if it crashes.
     QSocketNotifier lifetime(STDIN_FILENO, QSocketNotifier::Read);
     QObject::connect(&lifetime, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
-    dot.show();
     return app.exec();
 }

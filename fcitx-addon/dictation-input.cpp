@@ -25,13 +25,15 @@ class DictationInput final
       public fcitx::dbus::ObjectVTable<DictationInput> {
 public:
     explicit DictationInput(fcitx::Instance *instance) : instance_(instance) {
-        auto discardTarget = [this](fcitx::Event &) { clearTarget(); };
+        auto markTargetInvalid = [this](fcitx::Event &) {
+            invalidateTarget(TargetInvalidation::FocusLost);
+        };
         focusIn_ = instance_->watchEvent(fcitx::EventType::InputContextFocusIn,
                                         fcitx::EventWatcherPhase::PreInputMethod,
-                                        discardTarget);
+                                        markTargetInvalid);
         focusOut_ = instance_->watchEvent(fcitx::EventType::InputContextFocusOut,
                                          fcitx::EventWatcherPhase::PreInputMethod,
-                                         discardTarget);
+                                         markTargetInvalid);
         // Wayland may reuse an input context when the caret moves within a window.
         constexpr std::array contextChanges{
             fcitx::EventType::InputContextReset,
@@ -53,7 +55,7 @@ public:
                         surroundingTextUnchanged(input->surroundingText())) {
                         return;
                     }
-                    clearTarget();
+                    invalidateTarget(TargetInvalidation::Changed);
                 });
         }
         auto *dbus = instance_->addonManager().addon("dbus", true);
@@ -67,8 +69,22 @@ public:
     }
 
 private:
+    enum class TargetInvalidation { None, FocusLost, Changed };
+
     void clearTarget() {
         target_.clear();
+        targetSurrounding_.invalidate();
+        targetInvalidation_ = TargetInvalidation::None;
+    }
+
+    void invalidateTarget(TargetInvalidation reason) {
+        if (target_.empty()) {
+            return;
+        }
+        if (reason == TargetInvalidation::FocusLost ||
+            targetInvalidation_ == TargetInvalidation::None) {
+            targetInvalidation_ = reason;
+        }
         targetSurrounding_.invalidate();
     }
 
@@ -112,9 +128,22 @@ private:
     }
 
     std::string commitText(const std::string &target, const std::string &text) {
-        auto *input = focusedInput();
-        if (!input || target_.empty() || target != target_ || input->uuid() != targetContext_) {
+        if (target_.empty() || target != target_) {
             return "The original input target changed. Start dictation again in the desired field.";
+        }
+        if (targetInvalidation_ == TargetInvalidation::FocusLost) {
+            clearTarget();
+            return "input-target-lost";
+        }
+        if (targetInvalidation_ == TargetInvalidation::Changed) {
+            clearTarget();
+            return "The original input target changed. Start dictation again in the desired field.";
+        }
+
+        auto *input = focusedInput();
+        if (!input || input->uuid() != targetContext_) {
+            clearTarget();
+            return "input-target-lost";
         }
 
         if (text.empty() || std::any_of(text.begin(), text.end(), [](unsigned char byte) {
@@ -148,6 +177,7 @@ private:
     fcitx::ICUUID targetContext_{};
     std::string target_;
     fcitx::SurroundingText targetSurrounding_;
+    TargetInvalidation targetInvalidation_ = TargetInvalidation::None;
     std::uint64_t sequence_ = 0;
     std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>> focusIn_;
     std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>> focusOut_;
