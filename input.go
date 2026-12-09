@@ -37,6 +37,10 @@ import (
 	"unsafe"
 )
 
+const lostInputTargetReply = "input-target-lost"
+
+var errInputTargetLost = errors.New("The original text field lost focus during dictation")
+
 func captureInputTarget() (string, error) {
 	target, err := callInputBridge("CaptureTarget", "", "")
 	if err != nil {
@@ -55,6 +59,9 @@ func commitTranscript(target, text string) error {
 	message, err := callInputBridge("CommitText", target, text)
 	if err != nil {
 		return err
+	}
+	if message == lostInputTargetReply {
+		return errInputTargetLost
 	}
 	if message != "" {
 		return errors.New(message)
